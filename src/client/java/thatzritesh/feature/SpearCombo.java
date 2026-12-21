@@ -391,6 +391,10 @@ public class SpearCombo {
      * Lets go of the use key if WE are the ones holding it. Call this right when the held slot is changed away
      * from the spear by another feature, so the held key is never applied to whatever item is selected next.
      */
+    public static void startLungeEngage() {
+        startEngage(MinecraftClient.getInstance());
+    }
+
     public static void releaseEngageKey() {
         stopEngage(MinecraftClient.getInstance());
     }

@@ -22,7 +22,10 @@ public class Misc {
     public static boolean isModFiringWind() { return modFiringWind; }
     private static boolean lungeSwapPending = false;
     private static int lungeReturnSlot = -1;
+    // Wait one full client tick after the selected-slot packet before using the spear.
     private static int lungeSwapDelay = 0;
+    private static int lungeUseTicks = 0;
+    private static final int LUNGE_CHARGE_TICKS = 12;
 
     // --- Wind Charge shared state (Misc category) ---
     static int windFireDelay = 0;
@@ -75,14 +78,19 @@ public class Misc {
                         p.getYaw(), alienWcRedirectAnglePending, p.isOnGround(), false));
         }
 
-        // Lunge Swap
+        // Select the spear first, allow the server a tick to observe the held-slot change,
+        // then charge it through the normal client use-key path before restoring the old slot.
         if (lungeSwapPending) {
             if (lungeSwapDelay > 0) {
                 lungeSwapDelay--;
-            } else {
+                if (lungeSwapDelay == 0) {
+                    SpearCombo.startLungeEngage();
+                    lungeUseTicks = LUNGE_CHARGE_TICKS;
+                }
+            } else if (lungeUseTicks > 0 && --lungeUseTicks == 0) {
+                SpearCombo.releaseEngageKey();
                 lungeSwapPending = false;
                 if (lungeReturnSlot != -1) {
-                    SpearCombo.releaseEngageKey();
                     inv.setSelectedSlot(lungeReturnSlot);
                     client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(lungeReturnSlot));
                     lungeReturnSlot = -1;
@@ -341,7 +349,8 @@ public class Misc {
     public static void startLungeSwap(int returnSlot) {
         lungeReturnSlot = returnSlot;
         lungeSwapPending = true;
-        lungeSwapDelay = ModConfig.get().lungeSwapDelay;
+        lungeSwapDelay = 1;
+        lungeUseTicks = 0;
     }
 
     /** Pickaxe / shovel / hoe: never lunge-swap while holding a mining tool. */
@@ -406,6 +415,8 @@ public class Misc {
         lungeSwapPending = false;
         lungeReturnSlot = -1;
         lungeSwapDelay = 0;
+        lungeUseTicks = 0;
+        SpearCombo.releaseEngageKey();
         airPotThrown = false;
         airPotWindDelay = 0;
         jumpDelay = 0;
