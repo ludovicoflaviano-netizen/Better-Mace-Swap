@@ -78,7 +78,7 @@ public class Combat {
                     StunSlam.setInSlamCombo(true);
                     try {
                         if (!isAxe(held)) {
-                            inv.setSelectedSlot(axeSlot);
+                            selectSlot(player, axeSlot);
                             mc.interactionManager.attackEntity(player, target);
                             player.swingHand(Hand.MAIN_HAND);
                         }
@@ -93,7 +93,7 @@ public class Combat {
                 }
 
                 if (axeSlot != -1) {
-                    inv.setSelectedSlot(axeSlot);
+                    selectSlot(player, axeSlot);
                     StunSlam.setAxeSwingDelay(cfg.noMaceAxeHitDelay);
                     StunSlam.setSlamTarget(target);
                     StunSlam.setSlamReturnSlotQueued(returnAfterSlam);
@@ -136,7 +136,7 @@ public class Combat {
             int maceSlot = findBestMace(player, wantDensity);
             if (maceSlot != -1 && maceSlot != startingSlot) {
                 originalSlot = startingSlot;
-                inv.setSelectedSlot(maceSlot);
+                selectSlot(player, maceSlot);
                 isBreachSwapped = true;
                 swapBackTimer = cfg.breachSwapBackTicks + (Math.random() < 0.5 ? 1 : 0);
             }
@@ -154,9 +154,22 @@ public class Combat {
             forceReset(p);
     }
 
+    /**
+     * Change the local hotbar slot and immediately send vanilla's selected-slot packet.
+     * This preserves normal client/server ordering when the next vanilla attack packet is sent
+     * in the same interaction call; it does not forge attacks or bypass server validation.
+     */
+    private static void selectSlot(PlayerEntity player, int slot) {
+        ((InventoryAccessor) player.getInventory()).setSelectedSlot(slot);
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.getNetworkHandler() != null) {
+            client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+        }
+    }
+
     private static void forceReset(ClientPlayerEntity player) {
         if (originalSlot != -1)
-            ((InventoryAccessor) player.getInventory()).setSelectedSlot(originalSlot);
+            selectSlot(player, originalSlot);
         isBreachSwapped = false;
         originalSlot = -1;
     }
