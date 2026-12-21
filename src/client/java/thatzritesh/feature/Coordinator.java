@@ -1,15 +1,19 @@
 package thatzritesh.feature;
 
 import thatzritesh.config.ModConfig;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
+
+@Environment(EnvType.CLIENT)
 public class Coordinator {
 
     // Called every render frame (from BettermaceswapClient or mixin)
-    public static void onRender(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void onRender(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
         ModConfig cfg = ModConfig.get();
         if (!cfg.aimAssistEnabled) return;
@@ -17,8 +21,8 @@ public class Coordinator {
     }
 
     // Called every game tick
-    public static void tick(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void tick(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
         ModConfig cfg = ModConfig.get();
 
@@ -57,19 +61,19 @@ public class Coordinator {
     }
 
     // Called when the player hits an entity
-    public static void onHit(Player player, Entity target) {
+    public static void onHit(PlayerEntity player, Entity target) {
         Combat.onHit(player, target);
     }
 
     // Called before a normal hit goes out. Returns true if Spear Reach Swap took over the hit.
-    public static boolean interceptHit(Player player, Entity target) {
-        return player instanceof LocalPlayer cp && SpearCombo.onHit(cp, target);
+    public static boolean interceptHit(PlayerEntity player, Entity target) {
+        return player instanceof ClientPlayerEntity cp && SpearCombo.onHit(cp, target);
     }
 
     // Called when the player attacks (miss / block hit).
     // Returns true if the click was taken over (Spear Reach Swap) and must be cancelled.
-    public static boolean onAttack(Player player) {
-        if (player instanceof LocalPlayer cp) {
+    public static boolean onAttack(PlayerEntity player) {
+        if (player instanceof ClientPlayerEntity cp) {
             if (SpearCombo.onAttack(cp))
                 return true;
             Misc.onAttack(cp);
@@ -78,17 +82,17 @@ public class Coordinator {
     }
 
     // Called on block hit (for lunge swap)
-    public static void onBlockHit(LocalPlayer p) {
+    public static void onBlockHit(ClientPlayerEntity p) {
         Misc.onBlockHit(p);
     }
 
     // Called when an ender pearl is thrown
-    public static void onPearlThrown(LocalPlayer player) {
+    public static void onPearlThrown(ClientPlayerEntity player) {
         Pearl.onPearlThrown(player);
     }
 
     // Called when a splash potion is thrown
-    public static void onSplashPotThrown(LocalPlayer player) {
+    public static void onSplashPotThrown(ClientPlayerEntity player) {
         Misc.onSplashPotThrown(player);
     }
 
@@ -102,7 +106,7 @@ public class Coordinator {
     }
 
     // Aim lock stubs (kept for keybind compatibility)
-    public static void toggleAimLock(LocalPlayer player, Minecraft client) {
+    public static void toggleAimLock(ClientPlayerEntity player, MinecraftClient client) {
     }
 
     public static boolean isAimLockActive() {
@@ -110,7 +114,7 @@ public class Coordinator {
     }
 
     // Full reset on disconnect / world change
-    public static void fullReset(LocalPlayer player) {
+    public static void fullReset(ClientPlayerEntity player) {
         Combat.reset(player);
         StunSlam.reset();
         SpearCombo.reset();

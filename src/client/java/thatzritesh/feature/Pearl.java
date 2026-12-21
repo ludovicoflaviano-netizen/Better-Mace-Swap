@@ -2,12 +2,16 @@ package thatzritesh.feature;
 
 import thatzritesh.config.ModConfig;
 import thatzritesh.mixin.InventoryAccessor;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.Vec3;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
+import net.minecraft.util.math.Vec3d;
+
+@Environment(EnvType.CLIENT)
 public class Pearl {
     private static boolean pearlThrown = false;
     private static float pearlSavedYaw = 0f;
@@ -15,16 +19,16 @@ public class Pearl {
     private static boolean pearlRedirecting = false;
     private static boolean pearlExpMode = false;
     private static boolean pearlExpDropDetected = false;
-    private static Vec3 pearlSpawnPos = null;
-    private static Vec3 pearlInitialVel = null;
+    private static Vec3d pearlSpawnPos = null;
+    private static Vec3d pearlInitialVel = null;
     private static int pearlSimTick = 0;
     private static int pearlCatchTimer = 0;
     private static int pearlReturnSlot = -1;
     static boolean cameraLocked = false;
     static boolean isPearlCatchFire = false;
 
-    public static void tick(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void tick(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
         ModConfig cfg = ModConfig.get();
         InventoryAccessor inv = (InventoryAccessor) p.getInventory();
@@ -32,13 +36,13 @@ public class Pearl {
         if (pearlThrown && --pearlCatchTimer <= 0) {
             pearlThrown = false;
             int slot = Combat.findItem(p, "wind_charge");
-            boolean offhand = slot == -1 && p.getOffhandItem().is(Items.WIND_CHARGE);
+            boolean offhand = slot == -1 && p.getOffHandStack().isOf(Items.WIND_CHARGE);
             if ((slot != -1 || offhand) && cameraLocked) {
                 Misc.setWindSlot(offhand ? -1 : slot);
                 Misc.setWindReturnSlot(pearlReturnSlot);
                 if (!offhand) {
                     inv.setSelectedSlot(slot);
-                    client.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+                    client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
                 }
                 isPearlCatchFire = true;
                 Misc.setWindFireDelay(2);
@@ -52,12 +56,12 @@ public class Pearl {
 
         if (pearlRedirecting) {
             if (pearlExpMode) {
-                Vec3 eyePos = p.getEyePosition();
+                Vec3d eyePos = p.getEyePos();
 
                 if (!pearlExpDropDetected) {
-                    Vec3 catchTarget = null;
+                    Vec3d catchTarget = null;
                     for (int t = 1; t <= 5; t++) {
-                        Vec3 simPos = simulatePearlPos(pearlSpawnPos, pearlInitialVel, t);
+                        Vec3d simPos = simulatePearlPos(pearlSpawnPos, pearlInitialVel, t);
                         if (eyePos.distanceTo(simPos) <= 3.1) {
                             catchTarget = simPos;
                             break;
@@ -71,22 +75,22 @@ public class Pearl {
                         pearlSpawnPos = null;
                         pearlInitialVel = null;
                     } else {
-                        Vec3 biasedTarget;
+                        Vec3d biasedTarget;
                         if (!p.isSprinting()) {
                             biasedTarget = catchTarget.add(0.0, 0.05, 0.0);
                         } else {
                             biasedTarget = catchTarget.add(0.0, 0.08, 0.0);
                         }
-                        Vec3 dir = biasedTarget.subtract(eyePos).normalize();
+                        Vec3d dir = biasedTarget.subtract(eyePos).normalize();
                         float yaw = (float) Math.toDegrees(Math.atan2(-dir.x, dir.z));
                         float pitch = (float) Math.toDegrees(-Math.asin(dir.y));
 
                         float correctedPitch;
-                        if (!p.isSprinting() && p.isFallFlying()) {
-                            if (!(p.getXRot() < -75.0F)) {
-                                if (p.isShiftKeyDown()) {
+                        if (!p.isSprinting() && p.isGliding()) {
+                            if (!(p.getPitch() < -75.0F)) {
+                                if (p.isSneaking()) {
                                     correctedPitch = pitch + 4.0F;
-                                } else if (p.getDeltaMovement().y > 0.0F) {
+                                } else if (p.getVelocity().y > 0.0F) {
                                     correctedPitch = pitch + 4.0F;
                                 } else {
                                     correctedPitch = pitch + 4.0F;
@@ -98,10 +102,10 @@ public class Pearl {
                             correctedPitch = pitch + 4.0F;
                         }
 
-                        p.setXRot(correctedPitch);
-                        if (client.getConnection() != null) {
-                            client.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                                    p.getYRot(), correctedPitch, p.onGround(), false));
+                        p.setPitch(correctedPitch);
+                        if (client.getNetworkHandler() != null) {
+                            client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                                    p.getYaw(), correctedPitch, p.isOnGround(), false));
                         }
                         pearlExpDropDetected = true;
                     }
@@ -113,12 +117,12 @@ public class Pearl {
                     pearlSpawnPos = null;
                     pearlInitialVel = null;
                     int slot = Combat.findItem(p, "wind_charge");
-                    boolean offhand = slot == -1 && p.getOffhandItem().is(Items.WIND_CHARGE);
+                    boolean offhand = slot == -1 && p.getOffHandStack().isOf(Items.WIND_CHARGE);
                     if (slot != -1 || offhand) {
                         if (!offhand) {
                             inv.setSelectedSlot(slot);
-                            if (client.getConnection() != null)
-                                client.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+                            if (client.getNetworkHandler() != null)
+                                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
                         }
                         Misc.setWindSlot(offhand ? -1 : slot);
                         Misc.setWindReturnSlot(pearlReturnSlot);
@@ -127,31 +131,31 @@ public class Pearl {
                     } else {
                         if (cfg.pearlCatchReturnAngle) {
                             float returnPitch = -(float) cfg.pearlReturnAngle;
-                            p.setXRot(returnPitch);
-                            if (client.getConnection() != null)
-                                client.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                                        p.getYRot(), returnPitch, p.onGround(), false));
+                            p.setPitch(returnPitch);
+                            if (client.getNetworkHandler() != null)
+                                client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                                        p.getYaw(), returnPitch, p.isOnGround(), false));
                         }
                     }
                 }
             } else {
-                p.setXRot(-90f);
-                p.setYRot(pearlSavedYaw);
-                if (client.getConnection() != null) {
-                    client.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                            pearlSavedYaw, -90f, p.onGround(), false));
+                p.setPitch(-90f);
+                p.setYaw(pearlSavedYaw);
+                if (client.getNetworkHandler() != null) {
+                    client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                            pearlSavedYaw, -90f, p.isOnGround(), false));
                 }
                 if (pearlWindDelay > 0) {
                     pearlWindDelay--;
                 } else {
                     pearlRedirecting = false;
                     int slot = Combat.findItem(p, "wind_charge");
-                    boolean offhand = slot == -1 && p.getOffhandItem().is(Items.WIND_CHARGE);
+                    boolean offhand = slot == -1 && p.getOffHandStack().isOf(Items.WIND_CHARGE);
                     if (slot != -1 || offhand) {
                         if (!offhand) {
                             inv.setSelectedSlot(slot);
-                            if (client.getConnection() != null)
-                                client.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+                            if (client.getNetworkHandler() != null)
+                                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
                         }
                         Misc.setWindSlot(offhand ? -1 : slot);
                         Misc.setWindReturnSlot(pearlReturnSlot);
@@ -160,10 +164,10 @@ public class Pearl {
                     } else {
                         if (cfg.pearlCatchReturnAngle) {
                             float returnPitch = -(float) cfg.pearlReturnAngle;
-                            p.setXRot(returnPitch);
-                            if (client.getConnection() != null) {
-                                client.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                                        pearlSavedYaw, returnPitch, p.onGround(), false));
+                            p.setPitch(returnPitch);
+                            if (client.getNetworkHandler() != null) {
+                                client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                                        pearlSavedYaw, returnPitch, p.isOnGround(), false));
                             }
                         }
                     }
@@ -172,24 +176,24 @@ public class Pearl {
         }
 
         if (cameraLocked)
-            p.setXRot(-90.0F);
+            p.setPitch(-90.0F);
     }
 
-    public static void onPearlThrown(LocalPlayer player) {
+    public static void onPearlThrown(ClientPlayerEntity player) {
         ModConfig cfg = ModConfig.get();
         if (!cfg.pearlCatchEnabled) return;
         InventoryAccessor inv = (InventoryAccessor) player.getInventory();
         pearlReturnSlot = inv.getSelectedSlot();
-        pearlSavedYaw = player.getYRot();
+        pearlSavedYaw = player.getYaw();
         pearlRedirecting = true;
-        if (cfg.experimentalPearlCatch && player.getXRot() > -80.0F) {
+        if (cfg.experimentalPearlCatch && player.getPitch() > -80.0F) {
             pearlExpMode = true;
             pearlExpDropDetected = false;
             pearlSimTick = 0;
-            pearlSpawnPos = player.getEyePosition();
-            Vec3 look = player.getViewVector(1.0F);
-            Vec3 playerVel = player.getDeltaMovement();
-            pearlInitialVel = look.scale(1.5).add(playerVel);
+            pearlSpawnPos = player.getEyePos();
+            Vec3d look = player.getRotationVec(1.0F);
+            Vec3d playerVel = player.getVelocity();
+            pearlInitialVel = look.multiply(1.5).add(playerVel);
         } else {
             pearlExpMode = false;
             pearlRedirecting = false;
@@ -204,20 +208,20 @@ public class Pearl {
             if (pearlReturnSlot == -1)
                 pearlReturnSlot = Combat.getLastSelectedSlot() != -1 ? Combat.getLastSelectedSlot() : inv.getSelectedSlot();
             boolean hasWindCharge = Combat.findItem(player, "wind_charge") != -1
-                    || player.getOffhandItem().is(Items.WIND_CHARGE);
-            if (hasWindCharge && player.getXRot() <= -60.0F) {
-                player.setXRot(-90.0F);
+                    || player.getOffHandStack().isOf(Items.WIND_CHARGE);
+            if (hasWindCharge && player.getPitch() <= -60.0F) {
+                player.setPitch(-90.0F);
                 cameraLocked = true;
             }
         }
     }
 
-    private static Vec3 simulatePearlPos(Vec3 spawnPos, Vec3 initialVel, int ticksAfterSpawn) {
-        Vec3 pos = spawnPos;
-        Vec3 vel = initialVel;
+    private static Vec3d simulatePearlPos(Vec3d spawnPos, Vec3d initialVel, int ticksAfterSpawn) {
+        Vec3d pos = spawnPos;
+        Vec3d vel = initialVel;
         for (int i = 0; i < ticksAfterSpawn; i++) {
             pos = pos.add(vel);
-            vel = vel.add(0, -0.03, 0).scale(0.99);
+            vel = vel.add(0, -0.03, 0).multiply(0.99);
         }
         return pos;
     }

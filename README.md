@@ -6,7 +6,7 @@ A client-side Fabric mod that automates mace PvP combat sequences — no manual 
 
 > **86,000+ downloads on CurseForge** · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/better-mace-swap) · [Discord](https://discord.gg/4C6rwxVTyq)
 
-**Minecraft 26.3** · Fabric · Client-side
+**Minecraft 1.21.11** · Fabric · Client-side
 
 ---
 
@@ -71,7 +71,7 @@ A client-side Fabric mod that automates mace PvP combat sequences — no manual 
 
 ## Installation
 
-1. Install [Fabric Loader 0.19.5+](https://fabricmc.net/use/installer/)
+1. Install [Fabric Loader 0.18.4+](https://fabricmc.net/use/installer/)
 2. Install **Fabric API**, **Cloth Config** and **Mod Menu**
 3. Download the latest jar from [CurseForge](https://www.curseforge.com/minecraft/mc-mods/better-mace-swap)
 4. Drop it into `.minecraft/mods` and launch
@@ -114,7 +114,7 @@ Find them in Minecraft Controls under **Better Mace Swap**.
 
 ## Requirements
 
-Minecraft 26.3 · Fabric Loader 0.19.5+ · Fabric API · Cloth Config · Mod Menu · Java 25+
+Minecraft 1.21.11 · Fabric Loader 0.18.4+ · Fabric API · Cloth Config · Mod Menu · Java 21+
 
 ## Building
 
