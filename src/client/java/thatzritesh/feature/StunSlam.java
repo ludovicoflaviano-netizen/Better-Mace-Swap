@@ -1,13 +1,16 @@
 package thatzritesh.feature;
 
-import net.minecraft.world.item.component.SwingAnimation;
 import thatzritesh.config.ModConfig;
 import thatzritesh.mixin.InventoryAccessor;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.Entity;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
+import net.minecraft.util.Hand;
+
+@Environment(EnvType.CLIENT)
 public class StunSlam {
     private static Entity slamTarget = null;
     private static int slamMaceSlot = -1;
@@ -26,8 +29,8 @@ public class StunSlam {
     private static int slamFollowUpSlot = -1;
     private static int slamFollowUpDelay = 0;
 
-    public static void tick(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void tick(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
         ModConfig cfg = ModConfig.get();
         InventoryAccessor inv = (InventoryAccessor) p.getInventory();
@@ -39,11 +42,11 @@ public class StunSlam {
                 isAttacking = false;
                 slamPending = false;
                 inv.setSelectedSlot(slamMaceSlot);
-                client.getConnection().send(new ServerboundSetCarriedItemPacket(slamMaceSlot));
+                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slamMaceSlot));
                 if (!isAttacking && slamTarget != null) {
                     isAttacking = true;
-                    client.gameMode.attack(p, slamTarget);
-                    p.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
+                    client.interactionManager.attackEntity(p, slamTarget);
+                    p.swingHand(Hand.MAIN_HAND);
                     isAttacking = false;
                 }
                 slamReturnDelay = 5;
@@ -56,7 +59,7 @@ public class StunSlam {
             slamReturnPending = false;
             if (slamReturnSlotQueued != -1) {
                 inv.setSelectedSlot(slamReturnSlotQueued);
-                client.getConnection().send(new ServerboundSetCarriedItemPacket(slamReturnSlotQueued));
+                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slamReturnSlotQueued));
             }
             slamReturnSlotQueued = -1;
         }
@@ -81,14 +84,14 @@ public class StunSlam {
                 inv.setSelectedSlot(slamFollowUpSlot);
                 if (!isAttacking) {
                     isAttacking = true;
-                    client.gameMode.attack(p, slamFollowUpTarget);
-                    p.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
+                    client.interactionManager.attackEntity(p, slamFollowUpTarget);
+                    p.swingHand(Hand.MAIN_HAND);
                     isAttacking = false;
                 }
                 slamFollowUpTarget = null;
             } else {
                 inv.setSelectedSlot(slamFollowUpSlot);
-                client.getConnection().send(new ServerboundSetCarriedItemPacket(slamFollowUpSlot));
+                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slamFollowUpSlot));
             }
         }
     }

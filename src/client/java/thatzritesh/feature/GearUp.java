@@ -1,6 +1,22 @@
 package thatzritesh.feature;
 
 import thatzritesh.config.ModConfig;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.component.type.ItemEnchantmentsComponent;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.enchantment.EnchantmentHelper;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,21 +24,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.Holder;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.ContainerInput;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
-import net.minecraft.world.item.enchantment.Enchantment;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 /**
  * Quick Gear Up.
@@ -40,12 +41,13 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
  *  - Only swap clicks (PICKUP, never a drop click). Items can't be thrown out.
  *  - Clicks per tick comes from the gearUpClicksPerTick setting (3 clicks = 1 move).
  */
+@Environment(EnvType.CLIENT)
 public class GearUp {
 
     private static final float MIN_DURABILITY = 0.20F;
     private static final String FILE_NAME = "bettermaceswap_inventory.txt";
 
-    // Slot index scheme (same as vanilla Inventory):
+    // Slot index scheme (same as vanilla PlayerInventory):
     // 0-8 hotbar, 9-35 main inventory, 36 boots, 37 leggings, 38 chestplate, 39 helmet, 40 offhand
     private static final int SLOTS = 41;
     private static final EquipmentSlot[] ARMOR = {
@@ -65,12 +67,12 @@ public class GearUp {
     // Record
     // ------------------------------------------------------------------
 
-    public static void record(Minecraft client) {
+    public static void record(MinecraftClient client) {
         record(client, 1);
     }
 
-    public static void record(Minecraft client, int kit) {
-        LocalPlayer p = client.player;
+    public static void record(MinecraftClient client, int kit) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
 
         List<String> lines = new ArrayList<>();
@@ -89,10 +91,10 @@ public class GearUp {
         try {
             Files.write(file(kit), lines);
         } catch (IOException e) {
-            msg(p, Component.literal("Failed to save inventory record").withStyle(ChatFormatting.RED), true);
+            msg(p, Text.literal("Failed to save inventory record").formatted(Formatting.RED), true);
             return;
         }
-        msg(p, Component.literal("Recorded " + count + " items for Gear Up " + kit).withStyle(ChatFormatting.GREEN), false);
+        msg(p, Text.literal("Recorded " + count + " items for Gear Up " + kit).formatted(Formatting.GREEN), false);
     }
 
     /** Kit 1 keeps the original file name so existing records still work. */
@@ -134,15 +136,15 @@ public class GearUp {
     // Restore (plan + execute)
     // ------------------------------------------------------------------
 
-    public static void start(Minecraft client) {
+    public static void start(MinecraftClient client) {
         start(client, 1);
     }
 
-    public static void start(Minecraft client, int kit) {
-        LocalPlayer p = client.player;
-        if (p == null || client.gameMode == null) return;
+    public static void start(MinecraftClient client, int kit) {
+        ClientPlayerEntity p = client.player;
+        if (p == null || client.interactionManager == null) return;
         if (running) return;
-        if (p.containerMenu != p.inventoryMenu) {
+        if (p.currentScreenHandler != p.playerScreenHandler) {
             msg(p, "Gear Up " + kit + ": close the open container first", true);
             return;
         }
@@ -243,11 +245,11 @@ public class GearUp {
         return moves;
     }
 
-    public static void tick(Minecraft client) {
+    public static void tick(MinecraftClient client) {
         if (!running) return;
-        LocalPlayer p = client.player;
-        if (p == null || client.gameMode == null || !p.isAlive()
-                || p.containerMenu != p.inventoryMenu) {
+        ClientPlayerEntity p = client.player;
+        if (p == null || client.interactionManager == null || !p.isAlive()
+                || p.currentScreenHandler != p.playerScreenHandler) {
             clickQueue.clear();
             running = false;
             return;
@@ -262,7 +264,7 @@ public class GearUp {
         int clicksPerTick = Math.max(1, ModConfig.get().gearUpClicksPerTick); // 3 clicks = 1 move
         for (int n = 0; n < clicksPerTick && !clickQueue.isEmpty(); n++) {
             int slot = clickQueue.poll();
-            client.gameMode.handleContainerInput(p.inventoryMenu.containerId, slot, 0, ContainerInput.PICKUP, p);
+            client.interactionManager.clickSlot(p.playerScreenHandler.syncId, slot, 0, SlotActionType.PICKUP, p);
         }
 
         if (!clickQueue.isEmpty()) {
@@ -277,11 +279,11 @@ public class GearUp {
     }
 
     /** If a click failed and left an item on the cursor, put it in an empty slot. Never drops it. */
-    private static void cleanupCursor(Minecraft client, LocalPlayer p) {
-        if (p.inventoryMenu.getCarried().isEmpty()) return;
+    private static void cleanupCursor(MinecraftClient client, ClientPlayerEntity p) {
+        if (p.playerScreenHandler.getCursorStack().isEmpty()) return;
         for (int id = 9; id <= 44; id++) {
-            if (p.inventoryMenu.getSlot(id).getItem().isEmpty()) {
-                client.gameMode.handleContainerInput(p.inventoryMenu.containerId, id, 0, ContainerInput.PICKUP, p);
+            if (p.playerScreenHandler.getSlot(id).getStack().isEmpty()) {
+                client.interactionManager.clickSlot(p.playerScreenHandler.syncId, id, 0, SlotActionType.PICKUP, p);
                 return;
             }
         }
@@ -301,13 +303,13 @@ public class GearUp {
     // Helpers
     // ------------------------------------------------------------------
 
-    private static void msg(LocalPlayer p, String text, boolean always) {
-        msg(p, Component.literal(text), always);
+    private static void msg(ClientPlayerEntity p, String text, boolean always) {
+        msg(p, Text.literal(text), always);
     }
 
-    private static void msg(LocalPlayer p, Component text, boolean always) {
+    private static void msg(ClientPlayerEntity p, Text text, boolean always) {
         if (always || ModConfig.get().showActionBarMessages) {
-            Minecraft.getInstance().gui.hud.setOverlayMessage(text, false);
+            p.sendMessage(text, true);
         }
     }
 
@@ -317,14 +319,14 @@ public class GearUp {
         a[j] = t;
     }
 
-    private static ItemStack getStack(LocalPlayer p, int idx) {
-        if (idx < 36) return p.getInventory().getItem(idx);
+    private static ItemStack getStack(ClientPlayerEntity p, int idx) {
+        if (idx < 36) return p.getInventory().getStack(idx);
         return switch (idx) {
-            case 36 -> p.getItemBySlot(EquipmentSlot.FEET);
-            case 37 -> p.getItemBySlot(EquipmentSlot.LEGS);
-            case 38 -> p.getItemBySlot(EquipmentSlot.CHEST);
-            case 39 -> p.getItemBySlot(EquipmentSlot.HEAD);
-            default -> p.getItemBySlot(EquipmentSlot.OFFHAND);
+            case 36 -> p.getEquippedStack(EquipmentSlot.FEET);
+            case 37 -> p.getEquippedStack(EquipmentSlot.LEGS);
+            case 38 -> p.getEquippedStack(EquipmentSlot.CHEST);
+            case 39 -> p.getEquippedStack(EquipmentSlot.HEAD);
+            default -> p.getEquippedStack(EquipmentSlot.OFFHAND);
         };
     }
 
@@ -342,36 +344,29 @@ public class GearUp {
     }
 
     private static String itemId(ItemStack s) {
-        return BuiltInRegistries.ITEM.getKey(s.getItem()).toString();
+        return Registries.ITEM.getId(s.getItem()).toString();
     }
 
     private static float durability(ItemStack s) {
-        if (!s.isDamageableItem() || s.getMaxDamage() <= 0) return 1.0F;
-        return (s.getMaxDamage() - s.getDamageValue()) / (float) s.getMaxDamage();
+        if (!s.isDamageable() || s.getMaxDamage() <= 0) return 1.0F;
+        return (s.getMaxDamage() - s.getDamage()) / (float) s.getMaxDamage();
     }
 
     private static String enchantSig(ItemStack s) {
-        ItemEnchantments comp = s.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
+        ItemEnchantmentsComponent comp = EnchantmentHelper.getEnchantments(s);
         List<String> parts = new ArrayList<>();
-        for (Holder<Enchantment> e : comp.keySet()) {
-            String path = enchantPath(e);
+        for (RegistryEntry<Enchantment> e : comp.getEnchantments()) {
+            String path = e.getKey().isPresent() ? e.getKey().get().getValue().getPath() : "unknown";
             parts.add(path + ":" + comp.getLevel(e));
         }
         Collections.sort(parts);
         return String.join(",", parts);
     }
 
-    /** "minecraft:protection" -> "protection" (registry path, same as the old Yarn getValue().getPath()). */
-    private static String enchantPath(Holder<Enchantment> e) {
-        String id = e.getRegisteredName();
-        int i = id.indexOf(':');
-        return i >= 0 ? id.substring(i + 1) : id;
-    }
-
     private static int enchantLevel(ItemStack s, String name) {
-        ItemEnchantments comp = s.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY);
-        for (Holder<Enchantment> e : comp.keySet()) {
-            if (enchantPath(e).equals(name)) {
+        ItemEnchantmentsComponent comp = EnchantmentHelper.getEnchantments(s);
+        for (RegistryEntry<Enchantment> e : comp.getEnchantments()) {
+            if (e.getKey().isPresent() && e.getKey().get().getValue().getPath().equals(name)) {
                 return comp.getLevel(e);
             }
         }
@@ -379,7 +374,7 @@ public class GearUp {
     }
 
     private static boolean isArmorFor(ItemStack s, EquipmentSlot slot) {
-        String path = BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
+        String path = Registries.ITEM.getId(s.getItem()).getPath();
         return switch (slot) {
             case HEAD -> path.endsWith("_helmet");
             case CHEST -> path.endsWith("_chestplate");
@@ -394,7 +389,7 @@ public class GearUp {
      * Under 20% durability gets a huge penalty so a healthy piece (second best) wins instead.
      */
     private static double armorScore(ItemStack s, EquipmentSlot slot) {
-        String path = BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
+        String path = Registries.ITEM.getId(s.getItem()).getPath();
         int k = switch (slot) { // HEAD, CHEST, LEGS, FEET
             case HEAD -> 0;
             case CHEST -> 1;

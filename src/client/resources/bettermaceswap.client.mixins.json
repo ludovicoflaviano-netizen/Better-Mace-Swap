@@ -1,11 +1,12 @@
 {
     "required": true,
     "package": "thatzritesh.mixin",
-    "compatibilityLevel": "JAVA_25",
+    "compatibilityLevel": "JAVA_21",
     "client": [
         "ClientPlayerEntityMixin",
         "AttackMixin",
         "InventoryAccessor",
+        "EnderPearlEntityMixin",
         "LungeAttackMixin"
     ],
     "injectors": {

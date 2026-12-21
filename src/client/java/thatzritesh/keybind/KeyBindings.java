@@ -1,85 +1,87 @@
 package thatzritesh.keybind;
 
-import com.mojang.blaze3d.platform.InputConstants;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
-import net.minecraft.client.KeyMapping;
-import net.minecraft.resources.Identifier;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.util.Identifier;
+import org.lwjgl.glfw.GLFW;
 
 public class KeyBindings {
 
-    public static KeyMapping BREACH_SWAP_TOGGLE;
-    public static KeyMapping STUN_SLAM_TOGGLE;
-    public static KeyMapping MACE_MODE_CYCLE;
-    public static KeyMapping PEARL_CATCH_TOGGLE;
-    public static KeyMapping AIM_ASSIST_TOGGLE;
-    public static KeyMapping TRIGGER_BOT_TOGGLE;
-    public static KeyMapping LUNGE_SWAP_TOGGLE;
-    public static KeyMapping AIM_MODE_TOGGLE;
-    public static KeyMapping ELYTRA_BOOST_ARM;
-    public static KeyMapping GEAR_UP;
-    public static KeyMapping GEAR_UP_2;
-    public static KeyMapping GEAR_UP_3;
-    public static KeyMapping SPEAR_REACH_SWAP_TOGGLE;
-    public static KeyMapping DOUBLE_POP_TOGGLE;
+    public static KeyBinding BREACH_SWAP_TOGGLE;
+    public static KeyBinding STUN_SLAM_TOGGLE;
+    public static KeyBinding MACE_MODE_CYCLE;
+    public static KeyBinding PEARL_CATCH_TOGGLE;
+    public static KeyBinding AIM_ASSIST_TOGGLE;
+    public static KeyBinding TRIGGER_BOT_TOGGLE;
+    public static KeyBinding LUNGE_SWAP_TOGGLE;
+    public static KeyBinding AIM_MODE_TOGGLE;
+    public static KeyBinding ELYTRA_BOOST_ARM;
+    public static KeyBinding GEAR_UP;
+    public static KeyBinding GEAR_UP_2;
+    public static KeyBinding GEAR_UP_3;
+    public static KeyBinding SPEAR_REACH_SWAP_TOGGLE;
+    public static KeyBinding DOUBLE_POP_TOGGLE;
 
-    private static final KeyMapping.Category CATEGORY = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("bettermaceswap", "general"));
+    private static final KeyBinding.Category CATEGORY = KeyBinding.Category
+            .create(Identifier.of("bettermaceswap", "general"));
 
     public static void register() {
-        BREACH_SWAP_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        BREACH_SWAP_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.breach_swap_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_B, CATEGORY));
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_B, CATEGORY));
 
-        LUNGE_SWAP_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        LUNGE_SWAP_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.lunge_swap_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
-        STUN_SLAM_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        STUN_SLAM_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.stun_slam_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_V, CATEGORY));
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, CATEGORY));
 
-        MACE_MODE_CYCLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        MACE_MODE_CYCLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.mace_mode_cycle",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_N, CATEGORY));
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_N, CATEGORY));
 
-        PEARL_CATCH_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        PEARL_CATCH_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.pearl_catch_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
-        AIM_ASSIST_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        AIM_ASSIST_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.aim_assist_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_Z, CATEGORY));
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_Z, CATEGORY));
 
-        TRIGGER_BOT_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        TRIGGER_BOT_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.trigger_bot_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_K, CATEGORY));
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, CATEGORY));
 
-        AIM_MODE_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        AIM_MODE_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.aim_mode_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.KEY_G, CATEGORY));
+                InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, CATEGORY));
 
-        ELYTRA_BOOST_ARM = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        ELYTRA_BOOST_ARM = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.elytra_boost_arm",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
-        GEAR_UP = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        GEAR_UP = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.gear_up",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
-        GEAR_UP_2 = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        GEAR_UP_2 = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.gear_up_2",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
-        GEAR_UP_3 = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        GEAR_UP_3 = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.gear_up_3",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
-        SPEAR_REACH_SWAP_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        SPEAR_REACH_SWAP_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.spear_reach_swap_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
-        DOUBLE_POP_TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+        DOUBLE_POP_TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.bettermaceswap.double_pop_toggle",
-                InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
+                InputUtil.Type.KEYSYM, InputUtil.UNKNOWN_KEY.getCode(), CATEGORY));
 
     }
 }

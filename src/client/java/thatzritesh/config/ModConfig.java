@@ -6,13 +6,16 @@ import me.shedaniel.autoconfig.annotation.Config;
 import me.shedaniel.autoconfig.annotation.ConfigEntry.BoundedDiscrete;
 import me.shedaniel.autoconfig.annotation.ConfigEntry.Category;
 import me.shedaniel.autoconfig.annotation.ConfigEntry.ColorPicker;
-import me.shedaniel.autoconfig.annotation.ConfigEntry.Gui.EnumHandler.EnumDisplayOption;
 import me.shedaniel.autoconfig.annotation.ConfigEntry.Gui.EnumHandler;
 import me.shedaniel.autoconfig.annotation.ConfigEntry.Gui.Tooltip;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
+import me.shedaniel.autoconfig.annotation.ConfigEntry.Gui.EnumHandler.EnumDisplayOption;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 
 @Config(name = "bettermaceswap")
+@Environment(EnvType.CLIENT)
 public class ModConfig implements ConfigData {
     @Category("Combat")
     @Tooltip
@@ -211,6 +214,8 @@ public class ModConfig implements ConfigData {
     public static void save() {
         AutoConfig.getConfigHolder(ModConfig.class).save();
     }
+
+    @Environment(EnvType.CLIENT)
     public enum MaceEnchantMode {
         DENSITY, BREACH;
 
@@ -219,11 +224,13 @@ public class ModConfig implements ConfigData {
             return this == DENSITY ? "Density" : "Breach";
         }
 
-        public Component asText() {
-            return this == DENSITY ? Component.literal("Density").withStyle(ChatFormatting.GREEN)
-                    : Component.literal("Breach").withStyle(ChatFormatting.GOLD);
+        public Text asText() {
+            return this == DENSITY ? Text.literal("Density").formatted(Formatting.GREEN)
+                    : Text.literal("Breach").formatted(Formatting.GOLD);
         }
     }
+
+    @Environment(EnvType.CLIENT)
     public enum AimMode {
         WHILE_FALLING, ALWAYS;
 
@@ -232,11 +239,13 @@ public class ModConfig implements ConfigData {
             return this == WHILE_FALLING ? "While Falling" : "Always";
         }
 
-        public Component asText() {
-            return this == WHILE_FALLING ? Component.literal("While Falling").withStyle(ChatFormatting.YELLOW)
-                    : Component.literal("Always").withStyle(ChatFormatting.AQUA);
+        public Text asText() {
+            return this == WHILE_FALLING ? Text.literal("While Falling").formatted(Formatting.YELLOW)
+                    : Text.literal("Always").formatted(Formatting.AQUA);
         }
     }
+
+    @Environment(EnvType.CLIENT)
     public enum AttributeSwapMode {
         ALL("All"), WEAPONS_ONLY("Weapons Only");
 
@@ -251,6 +260,8 @@ public class ModConfig implements ConfigData {
             return label;
         }
     }
+
+    @Environment(EnvType.CLIENT)
     public enum BreachSwapTriggerMode {
         WEAPONS("Weapons"), ALL("All");
 
@@ -265,6 +276,8 @@ public class ModConfig implements ConfigData {
             return label;
         }
     }
+
+    @Environment(EnvType.CLIENT)
     public enum StunSlamTriggerMode {
         WEAPONS("Weapons"), ALL("All");
 
@@ -279,9 +292,13 @@ public class ModConfig implements ConfigData {
             return label;
         }
     }
+
+    @Environment(EnvType.CLIENT)
     public enum ReturnSlotMode {
         PREVIOUS, SWORD, AXE, ELYTRA
     }
+
+    @Environment(EnvType.CLIENT)
     public enum AimBone {
         EYE, CHEST, LEGS;
 

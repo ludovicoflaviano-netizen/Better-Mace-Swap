@@ -1,32 +1,33 @@
 package thatzritesh.feature;
 
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import thatzritesh.config.ModConfig;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
+import net.minecraft.block.BlockState;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.render.RenderLayers;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.shape.VoxelShapes;
+import net.minecraft.world.RaycastContext;
+import org.joml.Matrix4f;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.util.ARGB;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
-import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.phys.shapes.Shapes;
-import net.minecraft.world.phys.shapes.VoxelShape;
-import org.joml.Matrix4f;
 
 /**
  * Landing preview (Misc: "Highlight Pearl" and "Highlight Landing" are separate toggles).
@@ -37,6 +38,7 @@ import org.joml.Matrix4f;
  * The landing block disappears the moment the opponent lands, and plain jumps never show one (only drops of
  * about 2+ blocks, or launches like a wind charge). The pearl block stays for 3 seconds after the pearl hits.
  */
+@Environment(EnvType.CLIENT)
 public class LandingPreview {
     private static final int UPDATE_INTERVAL_TICKS = 2;
     private static final int MAX_SIM_TICKS = 150;
@@ -63,16 +65,16 @@ public class LandingPreview {
     private static final Map<Integer, Sticky> landingStickies = new HashMap<>(); // key: player entity id
 
     // Last tick position of every other player, used to estimate their velocity
-    private static final Map<Integer, Vec3> prevPositions = new HashMap<>();
-    private static final Map<Integer, Vec3> velocities = new HashMap<>();
+    private static final Map<Integer, Vec3d> prevPositions = new HashMap<>();
+    private static final Map<Integer, Vec3d> velocities = new HashMap<>();
 
     // Called every game tick from Coordinator.tick
-    public static void tick(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void tick(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         ModConfig cfg = ModConfig.get();
         boolean showPearl = cfg.highlightPearlEnabled;
         boolean showLanding = cfg.highlightLandingEnabled;
-        if (p == null || client.level == null || (!showPearl && !showLanding)) {
+        if (p == null || client.world == null || (!showPearl && !showLanding)) {
             reset();
             return;
         }
@@ -116,21 +118,21 @@ public class LandingPreview {
         if (st.expiry < 0) st.expiry = nowTick + LINGER_TICKS;
     }
 
-    private static boolean isAirborne(Player p) {
-        return !p.onGround()
-                && !p.isFallFlying()
-                && !p.isInWater()
-                && !p.onClimbable()
+    private static boolean isAirborne(PlayerEntity p) {
+        return !p.isOnGround()
+                && !p.isGliding()
+                && !p.isTouchingWater()
+                && !p.isClimbing()
                 && !p.isSpectator()
                 && !p.getAbilities().flying;
     }
 
-    private static void trackOpponents(Minecraft client, LocalPlayer me) {
-        Map<Integer, Vec3> seen = new HashMap<>();
-        for (Player other : client.level.players()) {
+    private static void trackOpponents(MinecraftClient client, ClientPlayerEntity me) {
+        Map<Integer, Vec3d> seen = new HashMap<>();
+        for (PlayerEntity other : client.world.getPlayers()) {
             if (other == me) continue;
-            Vec3 now = new Vec3(other.getX(), other.getY(), other.getZ());
-            Vec3 before = prevPositions.get(other.getId());
+            Vec3d now = new Vec3d(other.getX(), other.getY(), other.getZ());
+            Vec3d before = prevPositions.get(other.getId());
             if (before != null) velocities.put(other.getId(), now.subtract(before));
             seen.put(other.getId(), now);
         }
@@ -141,15 +143,15 @@ public class LandingPreview {
 
     // ---- Opponent pearls (pink) ----
 
-    private static void updateOpponentPearls(Minecraft client, LocalPlayer me) {
+    private static void updateOpponentPearls(MinecraftClient client, ClientPlayerEntity me) {
         java.util.Set<Integer> alive = new java.util.HashSet<>();
         int sims = 0;
-        for (Entity e : client.level.entitiesForRendering()) {
+        for (Entity e : client.world.getEntities()) {
             if (sims >= MAX_OPPONENT_SIMS) break;
-            if (e.getType() != EntityTypes.ENDER_PEARL || !(e instanceof Projectile pearl)) continue;
+            if (!(e instanceof EnderPearlEntity pearl)) continue;
             Entity owner = pearl.getOwner();
-            if (!(owner instanceof Player) || owner == me) continue;
-            if (me.distanceToSqr(pearl) > MAX_OPPONENT_DISTANCE_SQ) continue;
+            if (!(owner instanceof PlayerEntity) || owner == me) continue;
+            if (me.squaredDistanceTo(pearl) > MAX_OPPONENT_DISTANCE_SQ) continue;
             sims++;
             BlockPos hit = simulatePearl(client, pearl);
             if (hit == null) continue;
@@ -164,21 +166,21 @@ public class LandingPreview {
         }
     }
 
-    private static BlockPos simulatePearl(Minecraft client, Projectile mine) {
-        Vec3 pos = new Vec3(mine.getX(), mine.getY(), mine.getZ());
-        Vec3 vel = mine.getDeltaMovement();
-        int minY = client.level.getMinY() - 16;
+    private static BlockPos simulatePearl(MinecraftClient client, EnderPearlEntity mine) {
+        Vec3d pos = new Vec3d(mine.getX(), mine.getY(), mine.getZ());
+        Vec3d vel = mine.getVelocity();
+        int minY = client.world.getBottomY() - 16;
 
         for (int i = 0; i < MAX_SIM_TICKS; i++) {
-            Vec3 next = pos.add(vel);
-            BlockHitResult hit = client.level.clip(new ClipContext(
+            Vec3d next = pos.add(vel);
+            BlockHitResult hit = client.world.raycast(new RaycastContext(
                     pos, next,
-                    ClipContext.Block.COLLIDER,
-                    ClipContext.Fluid.NONE, mine));
+                    RaycastContext.ShapeType.COLLIDER,
+                    RaycastContext.FluidHandling.NONE, mine));
             if (hit.getType() != HitResult.Type.MISS) return hit.getBlockPos();
             pos = next;
             // vanilla thrown projectile: drag first, then gravity
-            vel = vel.scale(0.99).add(0.0, -0.03, 0.0);
+            vel = vel.multiply(0.99).add(0.0, -0.03, 0.0);
             if (pos.y < minY) return null;
         }
         return null;
@@ -187,10 +189,10 @@ public class LandingPreview {
     // ---- Opponent landing (orange) ----
 
     /** Removes the landing block of every opponent who is no longer airborne. Returns true if any was removed. */
-    private static boolean dropLandedOpponents(Minecraft client, LocalPlayer me) {
+    private static boolean dropLandedOpponents(MinecraftClient client, ClientPlayerEntity me) {
         if (landingStickies.isEmpty()) return false;
         boolean changed = false;
-        for (Player other : client.level.players()) {
+        for (PlayerEntity other : client.world.getPlayers()) {
             if (other == me) continue;
             if (!isAirborne(other) && landingStickies.remove(other.getId()) != null) changed = true;
         }
@@ -208,18 +210,18 @@ public class LandingPreview {
         return rise;
     }
 
-    private static void updateOpponentLandings(Minecraft client, LocalPlayer me) {
+    private static void updateOpponentLandings(MinecraftClient client, ClientPlayerEntity me) {
         java.util.Set<Integer> airborneNow = new java.util.HashSet<>();
         int sims = 0;
-        for (Player other : client.level.players()) {
+        for (PlayerEntity other : client.world.getPlayers()) {
             if (other == me) continue;
             int id = other.getId();
             Sticky st = landingStickies.get(id);
 
             if (isAirborne(other)) {
                 if (sims >= MAX_OPPONENT_SIMS) continue;
-                if (me.distanceToSqr(other) > MAX_OPPONENT_DISTANCE_SQ) continue;
-                Vec3 vel = velocities.get(id);
+                if (me.squaredDistanceTo(other) > MAX_OPPONENT_DISTANCE_SQ) continue;
+                Vec3d vel = velocities.get(id);
                 if (vel == null) continue;
                 sims++;
                 BlockPos land = simulateLanding(client, other, other.getBoundingBox(), vel);
@@ -243,10 +245,10 @@ public class LandingPreview {
         }
         // players who left the area / world
         landingStickies.entrySet().removeIf(en -> !airborneNow.contains(en.getKey())
-                && client.level.getEntity(en.getKey()) == null);
+                && client.world.getEntityById(en.getKey()) == null);
     }
 
-    private static BlockPos simulateLanding(Minecraft client, Entity p, AABB box, Vec3 vel) {
+    private static BlockPos simulateLanding(MinecraftClient client, Entity p, Box box, Vec3d vel) {
 
         for (int i = 0; i < MAX_SIM_TICKS; i++) {
             double dx = vel.x;
@@ -255,7 +257,7 @@ public class LandingPreview {
 
             // vertical first, like vanilla
             double ay = collide(client, p, box, Direction.Axis.Y, dy);
-            box = box.move(0.0, ay, 0.0);
+            box = box.offset(0.0, ay, 0.0);
             if (dy < 0.0 && ay > dy + 1.0E-7) {
                 return blockUnder(client, box);
             }
@@ -266,93 +268,89 @@ public class LandingPreview {
             double az;
             if (Math.abs(dx) >= Math.abs(dz)) {
                 ax = collide(client, p, box, Direction.Axis.X, dx);
-                box = box.move(ax, 0.0, 0.0);
+                box = box.offset(ax, 0.0, 0.0);
                 az = collide(client, p, box, Direction.Axis.Z, dz);
-                box = box.move(0.0, 0.0, az);
+                box = box.offset(0.0, 0.0, az);
             } else {
                 az = collide(client, p, box, Direction.Axis.Z, dz);
-                box = box.move(0.0, 0.0, az);
+                box = box.offset(0.0, 0.0, az);
                 ax = collide(client, p, box, Direction.Axis.X, dx);
-                box = box.move(ax, 0.0, 0.0);
+                box = box.offset(ax, 0.0, 0.0);
             }
             if (Math.abs(ax - dx) > 1.0E-7) dx = 0.0;
             if (Math.abs(az - dz) > 1.0E-7) dz = 0.0;
 
             // vanilla air physics: gravity 0.08, vertical drag 0.98, horizontal drag 0.91
-            vel = new Vec3(dx * 0.91, (dy - 0.08) * 0.98, dz * 0.91);
+            vel = new Vec3d(dx * 0.91, (dy - 0.08) * 0.98, dz * 0.91);
 
-            if (box.minY < client.level.getMinY() - 16) return null;
+            if (box.minY < client.world.getBottomY() - 16) return null;
         }
         return null;
     }
 
-    private static double collide(Minecraft client, Entity e, AABB box, Direction.Axis axis, double d) {
+    private static double collide(MinecraftClient client, Entity e, Box box, Direction.Axis axis, double d) {
         if (d == 0.0) return 0.0;
-        AABB sweep = switch (axis) {
-            case X -> box.expandTowards(d, 0.0, 0.0);
-            case Y -> box.expandTowards(0.0, d, 0.0);
-            case Z -> box.expandTowards(0.0, 0.0, d);
+        Box sweep = switch (axis) {
+            case X -> box.stretch(d, 0.0, 0.0);
+            case Y -> box.stretch(0.0, d, 0.0);
+            case Z -> box.stretch(0.0, 0.0, d);
         };
-        Iterable<VoxelShape> shapes = client.level.getBlockCollisions(e, sweep);
-        return Shapes.collide(axis, box, shapes, d);
+        Iterable<VoxelShape> shapes = client.world.getBlockCollisions(e, sweep);
+        return VoxelShapes.calculateMaxOffset(axis, box, shapes, d);
     }
 
     // The block you are standing on once the box has come to rest
-    private static BlockPos blockUnder(Minecraft client, AABB box) {
+    private static BlockPos blockUnder(MinecraftClient client, Box box) {
         double y = box.minY - 1.0E-3;
         double eps = 1.0E-4;
         double cx = (box.minX + box.maxX) / 2.0;
         double cz = (box.minZ + box.maxZ) / 2.0;
 
-        BlockPos center = BlockPos.containing(cx, y, cz);
+        BlockPos center = BlockPos.ofFloored(cx, y, cz);
         if (hasCollision(client, center)) return center;
 
         double[] xs = { box.minX + eps, box.maxX - eps };
         double[] zs = { box.minZ + eps, box.maxZ - eps };
         for (double x : xs) {
             for (double z : zs) {
-                BlockPos bp = BlockPos.containing(x, y, z);
+                BlockPos bp = BlockPos.ofFloored(x, y, z);
                 if (hasCollision(client, bp)) return bp;
             }
         }
         return center;
     }
 
-    private static boolean hasCollision(Minecraft client, BlockPos pos) {
-        BlockState state = client.level.getBlockState(pos);
-        return !state.getCollisionShape(client.level, pos).isEmpty();
+    private static boolean hasCollision(MinecraftClient client, BlockPos pos) {
+        BlockState state = client.world.getBlockState(pos);
+        return !state.getCollisionShape(client.world, pos).isEmpty();
     }
 
     // ---- Rendering (every frame, uses the cached positions) ----
 
-    public static void render(LevelRenderContext context) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.level == null || (!ModConfig.get().highlightPearlEnabled && !ModConfig.get().highlightLandingEnabled)) return;
+    public static void render(WorldRenderContext context) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player == null || mc.world == null || (!ModConfig.get().highlightPearlEnabled && !ModConfig.get().highlightLandingEnabled)) return;
 
         List<BlockPos> pink = opponentPearlBlocks;
         List<BlockPos> orange = opponentLandingBlocks;
         if (pink.isEmpty() && orange.isEmpty()) return;
 
-        PoseStack poseStack = context.poseStack();
-        Vec3 cam = context.levelState().cameraRenderState.pos;
+        MatrixStack matrices = context.matrices();
+        Vec3d cam = context.worldState().cameraRenderState.pos;
 
-        poseStack.pushPose();
-        poseStack.translate(-cam.x, -cam.y, -cam.z);
+        matrices.push();
+        matrices.translate(-cam.x, -cam.y, -cam.z);
         ModConfig cfg = ModConfig.get();
         int pc = cfg.highlightPearlColor & 0xFFFFFF;
         int lc = cfg.highlightLandingColor & 0xFFFFFF;
         float pr = ((pc >> 16) & 0xFF) / 255.0f, pg = ((pc >> 8) & 0xFF) / 255.0f, pb = (pc & 0xFF) / 255.0f;
         float lr = ((lc >> 16) & 0xFF) / 255.0f, lg = ((lc >> 8) & 0xFF) / 255.0f, lb = (lc & 0xFF) / 255.0f;
-        context.submitNodeCollector().submitCustomGeometry(poseStack, RenderTypes.debugFilledBox(), (pose, buffer) -> {
-            for (BlockPos bp : pink) drawBlock(pose.pose(), buffer, bp, pr, pg, pb, 0.003);
-            for (BlockPos bp : orange) drawBlock(pose.pose(), buffer, bp, lr, lg, lb, 0.005);
-        });
-        poseStack.popPose();
+        for (BlockPos bp : pink) drawBlock(context, matrices, bp, pr, pg, pb, 0.003);
+        for (BlockPos bp : orange) drawBlock(context, matrices, bp, lr, lg, lb, 0.005);
+        matrices.pop();
     }
 
-    // Translucent fill plus a solid outline. Both are filled boxes (the outline is 12 thin boxes), so one
-    // render type does everything.
-    private static void drawBlock(Matrix4f m, VertexConsumer c, BlockPos pos,
+    private static void drawBlock(WorldRenderContext context, MatrixStack matrices, BlockPos pos,
                                   float r, float g, float b, double grow) {
         float x1 = (float) (pos.getX() - grow);
         float y1 = (float) (pos.getY() - grow);
@@ -361,54 +359,67 @@ public class LandingPreview {
         float y2 = (float) (pos.getY() + 1.0 + grow);
         float z2 = (float) (pos.getZ() + 1.0 + grow);
 
-        fillBox(m, c, x1, y1, z1, x2, y2, z2, ARGB.colorFromFloat(0.35f, r, g, b));
-        outlineBox(m, c, x1, y1, z1, x2, y2, z2, ARGB.colorFromFloat(1.0f, r, g, b));
+        MatrixStack.Entry entry = matrices.peek();
+        fillBox(entry.getPositionMatrix(),
+                context.consumers().getBuffer(RenderLayers.debugFilledBox()),
+                x1, y1, z1, x2, y2, z2, r, g, b, 0.35f);
+        lineBox(entry,
+                context.consumers().getBuffer(RenderLayers.lines()),
+                x1, y1, z1, x2, y2, z2, r, g, b, 1.0f);
     }
 
     private static void quad(VertexConsumer c, Matrix4f m,
                              float ax, float ay, float az, float bx, float by, float bz,
-                             float cx, float cy, float cz, float dx, float dy, float dz, int argb) {
-        c.addVertex(m, ax, ay, az).setColor(argb);
-        c.addVertex(m, bx, by, bz).setColor(argb);
-        c.addVertex(m, cx, cy, cz).setColor(argb);
-        c.addVertex(m, dx, dy, dz).setColor(argb);
+                             float cx, float cy, float cz, float dx, float dy, float dz,
+                             float r, float g, float b, float a) {
+        c.vertex(m, ax, ay, az).color(r, g, b, a);
+        c.vertex(m, bx, by, bz).color(r, g, b, a);
+        c.vertex(m, cx, cy, cz).color(r, g, b, a);
+        c.vertex(m, dx, dy, dz).color(r, g, b, a);
     }
 
     private static void fillBox(Matrix4f m, VertexConsumer c,
-                                float x1, float y1, float z1, float x2, float y2, float z2, int argb) {
-        quad(c, m, x1, y1, z1, x1, y1, z2, x1, y2, z2, x1, y2, z1, argb); // -X
-        quad(c, m, x2, y1, z1, x2, y2, z1, x2, y2, z2, x2, y1, z2, argb); // +X
-        quad(c, m, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, argb); // -Y
-        quad(c, m, x1, y2, z2, x2, y2, z2, x2, y2, z1, x1, y2, z1, argb); // +Y
-        quad(c, m, x2, y1, z2, x2, y2, z2, x1, y2, z2, x1, y1, z2, argb); // +Z
-        quad(c, m, x1, y1, z1, x1, y2, z1, x2, y2, z1, x2, y1, z1, argb); // -Z
+                                float x1, float y1, float z1, float x2, float y2, float z2,
+                                float r, float g, float b, float a) {
+        quad(c, m, x1, y1, z1, x1, y1, z2, x1, y2, z2, x1, y2, z1, r, g, b, a); // -X
+        quad(c, m, x2, y1, z1, x2, y2, z1, x2, y2, z2, x2, y1, z2, r, g, b, a); // +X
+        quad(c, m, x1, y1, z1, x2, y1, z1, x2, y1, z2, x1, y1, z2, r, g, b, a); // -Y
+        quad(c, m, x1, y2, z2, x2, y2, z2, x2, y2, z1, x1, y2, z1, r, g, b, a); // +Y
+        quad(c, m, x2, y1, z2, x2, y2, z2, x1, y2, z2, x1, y1, z2, r, g, b, a); // +Z
+        quad(c, m, x1, y1, z1, x1, y2, z1, x2, y2, z1, x2, y1, z1, r, g, b, a); // -Z
     }
 
-    private static final float EDGE = 0.02f;
+    private static void edge(VertexConsumer c, MatrixStack.Entry e,
+                             float x1, float y1, float z1, float x2, float y2, float z2,
+                             float r, float g, float b, float a) {
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float dz = z2 - z1;
+        float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+        dx /= len;
+        dy /= len;
+        dz /= len;
+        c.vertex(e, x1, y1, z1).color(r, g, b, a).normal(e, dx, dy, dz).lineWidth(LINE_WIDTH);
+        c.vertex(e, x2, y2, z2).color(r, g, b, a).normal(e, dx, dy, dz).lineWidth(LINE_WIDTH);
+    }
 
-    private static void outlineBox(Matrix4f m, VertexConsumer c,
-                                   float x1, float y1, float z1, float x2, float y2, float z2, int argb) {
-        // 4 edges along X, 4 along Y, 4 along Z
-        for (int yi = 0; yi < 2; yi++) {
-            for (int zi = 0; zi < 2; zi++) {
-                float y = yi == 0 ? y1 : y2 - EDGE;
-                float z = zi == 0 ? z1 : z2 - EDGE;
-                fillBox(m, c, x1, y, z, x2, y + EDGE, z + EDGE, argb);
-            }
-        }
-        for (int xi = 0; xi < 2; xi++) {
-            for (int zi = 0; zi < 2; zi++) {
-                float x = xi == 0 ? x1 : x2 - EDGE;
-                float z = zi == 0 ? z1 : z2 - EDGE;
-                fillBox(m, c, x, y1, z, x + EDGE, y2, z + EDGE, argb);
-            }
-        }
-        for (int xi = 0; xi < 2; xi++) {
-            for (int yi = 0; yi < 2; yi++) {
-                float x = xi == 0 ? x1 : x2 - EDGE;
-                float y = yi == 0 ? y1 : y2 - EDGE;
-                fillBox(m, c, x, y, z1, x + EDGE, y + EDGE, z2, argb);
-            }
-        }
+    private static void lineBox(MatrixStack.Entry e, VertexConsumer c,
+                                float x1, float y1, float z1, float x2, float y2, float z2,
+                                float r, float g, float b, float a) {
+        // bottom ring
+        edge(c, e, x1, y1, z1, x2, y1, z1, r, g, b, a);
+        edge(c, e, x2, y1, z1, x2, y1, z2, r, g, b, a);
+        edge(c, e, x2, y1, z2, x1, y1, z2, r, g, b, a);
+        edge(c, e, x1, y1, z2, x1, y1, z1, r, g, b, a);
+        // top ring
+        edge(c, e, x1, y2, z1, x2, y2, z1, r, g, b, a);
+        edge(c, e, x2, y2, z1, x2, y2, z2, r, g, b, a);
+        edge(c, e, x2, y2, z2, x1, y2, z2, r, g, b, a);
+        edge(c, e, x1, y2, z2, x1, y2, z1, r, g, b, a);
+        // verticals
+        edge(c, e, x1, y1, z1, x1, y2, z1, r, g, b, a);
+        edge(c, e, x2, y1, z1, x2, y2, z1, r, g, b, a);
+        edge(c, e, x2, y1, z2, x2, y2, z2, r, g, b, a);
+        edge(c, e, x1, y1, z2, x1, y2, z2, r, g, b, a);
     }
 }

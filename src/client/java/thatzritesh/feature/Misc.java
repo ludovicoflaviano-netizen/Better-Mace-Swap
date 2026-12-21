@@ -1,15 +1,18 @@
 package thatzritesh.feature;
 
-import net.minecraft.world.item.component.SwingAnimation;
 import thatzritesh.config.ModConfig;
 import thatzritesh.mixin.InventoryAccessor;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
+import net.minecraft.util.Hand;
+
+@Environment(EnvType.CLIENT)
 public class Misc {
     // --- Lunge Swap (Misc category) ---
     /** Lunge swap backs off when a target is this close (blocks) and this near the crosshair (blocks of slack). */
@@ -43,33 +46,33 @@ public class Misc {
     private static int alienWcRedirectDelay = 0;
     private static float alienWcRedirectAnglePending = 0f;
 
-    public static void tick(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void tick(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
         ModConfig cfg = ModConfig.get();
         InventoryAccessor inv = (InventoryAccessor) p.getInventory();
 
         // Elytra boost armed HUD message
-        if (elytraBoostArmed && p.onGround()) {
+        if (elytraBoostArmed && p.isOnGround()) {
             elytraBoostArmed = false;
         } else if (elytraBoostArmed && cfg.showActionBarMessages) {
-            Minecraft.getInstance().gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("Elytra Boost: ")
-                    .append(net.minecraft.network.chat.Component.literal("ARMED")
-                            .withStyle(net.minecraft.ChatFormatting.GREEN)),
-                    false);
+            p.sendMessage(net.minecraft.text.Text.literal("Elytra Boost: ")
+                    .append(net.minecraft.text.Text.literal("ARMED")
+                            .formatted(net.minecraft.util.Formatting.GREEN)),
+                    true);
         }
 
         if (elytraBoostFiredMessageClear > 0 && --elytraBoostFiredMessageClear == 0) {
             if (cfg.showActionBarMessages)
-                Minecraft.getInstance().gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal(""), false);
+                p.sendMessage(net.minecraft.text.Text.literal(""), true);
         }
 
         // Alien WC redirect
         if (alienWcRedirectDelay > 0 && --alienWcRedirectDelay == 0) {
-            p.setXRot(alienWcRedirectAnglePending);
-            if (client.getConnection() != null)
-                client.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                        p.getYRot(), alienWcRedirectAnglePending, p.onGround(), false));
+            p.setPitch(alienWcRedirectAnglePending);
+            if (client.getNetworkHandler() != null)
+                client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                        p.getYaw(), alienWcRedirectAnglePending, p.isOnGround(), false));
         }
 
         // Lunge Swap
@@ -81,7 +84,7 @@ public class Misc {
                 if (lungeReturnSlot != -1) {
                     SpearCombo.releaseEngageKey();
                     inv.setSelectedSlot(lungeReturnSlot);
-                    client.getConnection().send(new ServerboundSetCarriedItemPacket(lungeReturnSlot));
+                    client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(lungeReturnSlot));
                     lungeReturnSlot = -1;
                 }
             }
@@ -89,21 +92,21 @@ public class Misc {
 
         // Auto Jump Wind Charge (Misc category)
         if (jumpDelay > 0 && --jumpDelay == 0)
-            p.jumpFromGround();
+            p.jump();
 
-        if (cfg.autoJumpWindCharge && p.onGround() && windActionCooldown <= 0 && p.getXRot() > 70.0F
+        if (cfg.autoJumpWindCharge && p.isOnGround() && windActionCooldown <= 0 && p.getPitch() > 70.0F
                 && !SpearCombo.suppressWind()) {
             int wcSlot = Combat.findItem(p, "wind_charge");
-            if (wcSlot != -1 && client.options.keyUse.isDown()) {
-                ItemStack wc = p.getInventory().getItem(wcSlot);
+            if (wcSlot != -1 && client.options.useKey.isPressed()) {
+                ItemStack wc = p.getInventory().getStack(wcSlot);
                 if (!Combat.isValidWindItem(wc)) return;
-                ItemStack held = p.getMainHandItem();
-                if (Combat.isSword(held) || Combat.isAxe(held) || held.is(Items.MACE)) {
+                ItemStack held = p.getMainHandStack();
+                if (Combat.isSword(held) || Combat.isAxe(held) || held.isOf(Items.MACE)) {
                     int delay = 3 + (int) (Math.random() * 2);
                     windReturnSlot = inv.getSelectedSlot();
                     windSlot = wcSlot;
                     inv.setSelectedSlot(wcSlot);
-                    client.getConnection().send(new ServerboundSetCarriedItemPacket(wcSlot));
+                    client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(wcSlot));
                     windActionCooldown = 3;
                     windFireDelay = delay;
                     jumpDelay = delay;
@@ -123,7 +126,7 @@ public class Misc {
         if (windReturnDelay > 0 && --windReturnDelay == 0) {
             if (windReturnSlot != -1) {
                 inv.setSelectedSlot(windReturnSlot);
-                client.getConnection().send(new ServerboundSetCarriedItemPacket(windReturnSlot));
+                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(windReturnSlot));
                 windReturnSlot = -1;
             }
         }
@@ -141,23 +144,23 @@ public class Misc {
         tickElytraBoost(client);
     }
 
-    private static void tickWindRightClick(LocalPlayer p, Minecraft mc, InventoryAccessor inv,
+    private static void tickWindRightClick(ClientPlayerEntity p, MinecraftClient mc, InventoryAccessor inv,
             ModConfig cfg) {
-        boolean usePressed = mc.options.keyUse.isDown();
+        boolean usePressed = mc.options.useKey.isPressed();
         boolean justPressed = usePressed && !wasUsePressed;
         wasUsePressed = usePressed;
         // Spear combos press/release the use key themselves; that is not the player right-clicking.
         if (SpearCombo.suppressWind()) return;
         if (justPressed && windActionCooldown <= 0) {
-            ItemStack offHandStack = p.getOffhandItem();
-            if (!offHandStack.isEmpty() && offHandStack.getItem().getUseDuration(offHandStack, p) > 0) {
+            ItemStack offHandStack = p.getOffHandStack();
+            if (!offHandStack.isEmpty() && offHandStack.getItem().getMaxUseTime(offHandStack, p) > 0) {
                 return;
             }
-            ItemStack held = p.getMainHandItem();
-            if (Combat.isSword(held) || Combat.isAxe(held) || held.is(Items.MACE)) {
+            ItemStack held = p.getMainHandStack();
+            if (Combat.isSword(held) || Combat.isAxe(held) || held.isOf(Items.MACE)) {
                 int wcSlot = Combat.findItem(p, "wind_charge");
                 int fwSlot = Combat.findItem(p, "firework_rocket");
-                boolean hasOffhandWC = p.getOffhandItem().is(Items.WIND_CHARGE);
+                boolean hasOffhandWC = p.getOffHandStack().isOf(Items.WIND_CHARGE);
 
                 if (hasOffhandWC) {
                     windReturnSlot = -1;
@@ -170,25 +173,25 @@ public class Misc {
                     windReturnSlot = cur;
                     windSlot = chosen;
                     inv.setSelectedSlot(chosen);
-                    mc.getConnection().send(new ServerboundSetCarriedItemPacket(chosen));
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(chosen));
                     windActionCooldown = 3;
                     windFireDelay = 3 + (int) (Math.random() * 2);
                 } else if (wcSlot != -1) {
-                    ItemStack wc = p.getInventory().getItem(wcSlot);
+                    ItemStack wc = p.getInventory().getStack(wcSlot);
                     if (!Combat.isValidWindItem(wc)) return;
                     windReturnSlot = inv.getSelectedSlot();
                     windSlot = wcSlot;
                     inv.setSelectedSlot(wcSlot);
-                    mc.getConnection().send(new ServerboundSetCarriedItemPacket(wcSlot));
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(wcSlot));
                     windActionCooldown = 3;
                     windFireDelay = 1 + (int) (Math.random() * 2);
                 } else if (fwSlot != -1 && cfg.rocketBoostEnabled) {
-                    ItemStack fw = p.getInventory().getItem(fwSlot);
+                    ItemStack fw = p.getInventory().getStack(fwSlot);
                     if (!Combat.isValidWindItem(fw)) return;
                     windReturnSlot = inv.getSelectedSlot();
                     windSlot = fwSlot;
                     inv.setSelectedSlot(fwSlot);
-                    mc.getConnection().send(new ServerboundSetCarriedItemPacket(fwSlot));
+                    mc.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(fwSlot));
                     windActionCooldown = 3;
                     windFireDelay = 3 + (int) (Math.random() * 2);
                 }
@@ -196,18 +199,18 @@ public class Misc {
         }
     }
 
-    public static void fireWindCharge(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void fireWindCharge(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
-        InteractionHand fireHand = (windSlot == -1) ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        Hand fireHand = (windSlot == -1) ? Hand.OFF_HAND : Hand.MAIN_HAND;
         modFiringWind = true;
         try {
-            client.gameMode.useItem(p, fireHand);
+            client.interactionManager.interactItem(p, fireHand);
         } finally {
             modFiringWind = false;
         }
-        p.swing(fireHand, SwingAnimation.DEFAULT, true);
-        float savedYaw = p.getYRot();
+        p.swingHand(fireHand);
+        float savedYaw = p.getYaw();
         boolean pearlFire = Pearl.isPearlCatchFire();
         Pearl.setPearlCatchFire(false);
         windSlot = -1;
@@ -215,26 +218,26 @@ public class Misc {
         windReturnDelay = 1;
         if (pearlFire && ModConfig.get().pearlCatchReturnAngle) {
             float returnPitch = -(float) ModConfig.get().pearlReturnAngle;
-            p.setYRot(savedYaw);
-            p.setXRot(returnPitch);
-            if (client.getConnection() != null) {
-                client.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                        savedYaw, returnPitch, p.onGround(), false));
+            p.setYaw(savedYaw);
+            p.setPitch(returnPitch);
+            if (client.getNetworkHandler() != null) {
+                client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                        savedYaw, returnPitch, p.isOnGround(), false));
             }
         }
     }
 
-    private static void fireAirPotWindCharge(Minecraft client) {
-        LocalPlayer p = client.player;
+    private static void fireAirPotWindCharge(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null) return;
-        if (p.getOffhandItem().is(Items.WIND_CHARGE)) {
+        if (p.getOffHandStack().isOf(Items.WIND_CHARGE)) {
             modFiringWind = true;
             try {
-                client.gameMode.useItem(p, InteractionHand.OFF_HAND);
+                client.interactionManager.interactItem(p, Hand.OFF_HAND);
             } finally {
                 modFiringWind = false;
             }
-            p.swing(InteractionHand.OFF_HAND, SwingAnimation.DEFAULT, true);
+            p.swingHand(Hand.OFF_HAND);
             return;
         }
         int slot = Combat.findItem(p, "wind_charge");
@@ -242,44 +245,45 @@ public class Misc {
         InventoryAccessor inv = (InventoryAccessor) p.getInventory();
         int returnSlot = inv.getSelectedSlot();
         inv.setSelectedSlot(slot);
-        client.gameMode.useItem(p, InteractionHand.MAIN_HAND);
-        p.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
+        client.interactionManager.interactItem(p, Hand.MAIN_HAND);
+        p.swingHand(Hand.MAIN_HAND);
         client.execute(() -> inv.setSelectedSlot(returnSlot));
     }
 
-    public static void tickElytraBoost(Minecraft client) {
-        LocalPlayer p = client.player;
+    public static void tickElytraBoost(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
         if (p == null || !elytraBoostArmed || !ModConfig.get().elytraBoostEnabled) return;
-        if (!p.isFallFlying()) return;
+        if (!p.isGliding()) return;
 
-        net.minecraft.world.phys.Vec3 vel = p.getDeltaMovement();
+        net.minecraft.util.math.Vec3d vel = p.getVelocity();
         double totalSpeed = vel.length();
         double hSpeed = Math.sqrt(vel.x * vel.x + vel.z * vel.z);
         if (totalSpeed < 0.173 || hSpeed < 0.27) return;
 
-        if (client.level == null) return;
-        float yaw = p.getYRot();
+        if (client.world == null) return;
+        float yaw = p.getYaw();
         boolean[] existBlock = new boolean[3];
         for (int i = 0; i < 3; i++) {
             double rad = Math.toRadians(yaw + (-45 + i * 45));
             double offsetX = -Math.sin(rad);
             double offsetZ = Math.cos(rad);
-            net.minecraft.core.BlockPos blockPos = new net.minecraft.core.BlockPos(
+            net.minecraft.util.math.BlockPos blockPos = new net.minecraft.util.math.BlockPos(
                     (int) Math.floor(p.getX() + offsetX),
                     (int) Math.floor(p.getY() - 1),
                     (int) Math.floor(p.getZ() + offsetZ));
-            net.minecraft.world.level.block.state.BlockState state = client.level.getBlockState(blockPos);
+            net.minecraft.block.BlockState state = client.world.getBlockState(blockPos);
             existBlock[i] = !state.isAir()
-                    && (state.canOcclude()
-                            || !state.getCollisionShape(client.level, blockPos).isEmpty());
+                    && (state.isOpaque()
+                            || state.isSolidBlock(client.world, blockPos)
+                            || !state.getCollisionShape(client.world, blockPos).isEmpty());
         }
         if (!existBlock[1]) return;
 
         int wcSlot = Combat.findItem(p, "wind_charge");
-        boolean offhand = wcSlot == -1 && p.getOffhandItem().is(Items.WIND_CHARGE);
+        boolean offhand = wcSlot == -1 && p.getOffHandStack().isOf(Items.WIND_CHARGE);
         if (wcSlot == -1 && !offhand) return;
 
-        net.minecraft.world.phys.Vec3 velv = p.getDeltaMovement();
+        net.minecraft.util.math.Vec3d velv = p.getVelocity();
         double vy = -velv.y;
         double y = p.getY();
         int tick = (vy != 0.0) ? (int) Math.ceil((y - Math.floor(y)) / vy) : 0;
@@ -292,24 +296,24 @@ public class Misc {
             windReturnSlot = inv.getSelectedSlot();
             windSlot = wcSlot;
             inv.setSelectedSlot(wcSlot);
-            client.getConnection().send(new ServerboundSetCarriedItemPacket(wcSlot));
+            client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(wcSlot));
         } else {
             windSlot = -1;
             windReturnSlot = -1;
         }
         float fireAngle = 90.0f;
-        p.setXRot(fireAngle);
-        if (client.getConnection() != null)
-            client.getConnection().send(new ServerboundMovePlayerPacket.Rot(
-                    p.getYRot(), fireAngle, p.onGround(), false));
-        InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        p.setPitch(fireAngle);
+        if (client.getNetworkHandler() != null)
+            client.getNetworkHandler().sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                    p.getYaw(), fireAngle, p.isOnGround(), false));
+        Hand hand = offhand ? Hand.OFF_HAND : Hand.MAIN_HAND;
         modFiringWind = true;
         try {
-            client.gameMode.useItem(p, hand);
+            client.interactionManager.interactItem(p, hand);
         } finally {
             modFiringWind = false;
         }
-        p.swing(hand, SwingAnimation.DEFAULT, true);
+        p.swingHand(hand);
         alienWcRedirectAnglePending = (float) cfg.elytraBoostRedirectAngle;
         alienWcRedirectDelay = cfg.elytraBoostRedirectTicks;
         windFireDelay = boostThrow;
@@ -318,10 +322,10 @@ public class Misc {
         elytraBoostFiredMessageClear = 20;
     }
 
-    public static void onSplashPotThrown(LocalPlayer player) {
+    public static void onSplashPotThrown(ClientPlayerEntity player) {
         ModConfig cfg = ModConfig.get();
         if (!cfg.airPotsEnabled) return;
-        if (player.onGround()) return;
+        if (player.isOnGround()) return;
         airPotThrown = true;
         airPotWindDelay = 2;
     }
@@ -342,46 +346,46 @@ public class Misc {
 
     /** Pickaxe / shovel / hoe: never lunge-swap while holding a mining tool. */
     private static boolean isMiningTool(ItemStack s) {
-        String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
+        String path = net.minecraft.registry.Registries.ITEM.getId(s.getItem()).getPath();
         return path.endsWith("_pickaxe") || path.endsWith("_shovel") || path.endsWith("_hoe");
     }
 
     /** True if an entity is under the crosshair (within reach). */
-    private static boolean crosshairOnEntity(Minecraft client) {
-        return client.hitResult instanceof net.minecraft.world.phys.EntityHitResult
-                || client.crosshairPickEntity != null;
+    private static boolean crosshairOnEntity(MinecraftClient client) {
+        return client.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult
+                || client.targetedEntity != null;
     }
 
-    private static boolean tryLungeSwap(LocalPlayer p) {
+    private static boolean tryLungeSwap(ClientPlayerEntity p) {
         ModConfig cfg = ModConfig.get();
-        Minecraft client = Minecraft.getInstance();
+        MinecraftClient client = MinecraftClient.getInstance();
         if (!cfg.lungeSwapEnabled || lungeSwapPending) return false;
         // Crosshair on an entity in reach -> normal hit, no lunge swap
         if (crosshairOnEntity(client)) return false;
-        // Spear Reach Swap ON: a target anywhere in spear reach (up to the fixed max reach, 5.0 blocks)
+        // Spear Reach Swap ON: a target anywhere in spear reach (up to the max reach slider, 4.5 by default)
         // counts as a hit, so lunge swap must not take the click
         if (SpearCombo.hasTargetInSpearRange(p)) return false;
         // A target right at the crosshair in hit range means you wanted to hit it, not lunge. The vanilla
         // crosshair check is exact, so a click that is a hair off the hitbox used to count as a miss.
         if (SpearCombo.hasTargetNearCrosshair(p, LUNGE_HIT_GUARD_RANGE, LUNGE_HIT_GUARD_TOLERANCE)) return false;
-        ItemStack held = p.getMainHandItem();
+        ItemStack held = p.getMainHandStack();
         if (isMiningTool(held)) return false;
-        if (Combat.isSword(held) || Combat.isAxe(held) || held.is(Items.MACE) || Combat.isSpear(held)) return false;
+        if (Combat.isSword(held) || Combat.isAxe(held) || held.isOf(Items.MACE) || Combat.isSpear(held)) return false;
         int spearSlot = Combat.findSpear(p);
-        if (spearSlot == -1 || client.getConnection() == null) return false;
+        if (spearSlot == -1 || client.getNetworkHandler() == null) return false;
         InventoryAccessor inv = (InventoryAccessor) p.getInventory();
         int returnSlot = inv.getSelectedSlot();
         inv.setSelectedSlot(spearSlot);
-        client.getConnection().send(new ServerboundSetCarriedItemPacket(spearSlot));
+        client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(spearSlot));
         startLungeSwap(returnSlot);
         return true;
     }
 
-    public static void onBlockHit(LocalPlayer p) {
+    public static void onBlockHit(ClientPlayerEntity p) {
         tryLungeSwap(p);
     }
 
-    public static void onAttack(LocalPlayer player) {
+    public static void onAttack(ClientPlayerEntity player) {
         tryLungeSwap(player);
     }
 

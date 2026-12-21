@@ -1,20 +1,23 @@
 package thatzritesh.feature;
 
-import net.minecraft.world.item.component.SwingAnimation;
 import thatzritesh.config.ModConfig;
 import thatzritesh.mixin.InventoryAccessor;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.animal.Animal;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.mob.MobEntity;
+import net.minecraft.entity.passive.AnimalEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.Optional;
 
 /**
  * Spear Reach Swap and Double Pop.
@@ -31,6 +34,7 @@ import net.minecraft.world.phys.Vec3;
  * Every phase drops back to IDLE (and restores the slot) if the target dies, leaves range, or the
  * mace is gone, so the mod can never get stuck on the wrong slot.
  */
+@Environment(EnvType.CLIENT)
 public class SpearCombo {
 
     // Double Pop values, tuned in-game and no longer configurable.
@@ -41,7 +45,7 @@ public class SpearCombo {
     /** Ticks before Double Pop can fire again, so it can trigger more than once per fall without spamming. */
     private static final int DOUBLE_POP_COOLDOWN = 20;
 
-    // Fixed spear reach window (blocks): 2.9 minimum, 4.5 maximum (vanilla Java spear max).
+    /** Spear reach window in blocks. */
     private static final double SPEAR_MIN_REACH = 0.0;
     private static final double SPEAR_MAX_REACH = 4.5;
 
@@ -82,14 +86,14 @@ public class SpearCombo {
      * True when Spear Reach Swap is ON and a valid target is under the crosshair anywhere inside spear
      * reach (0 to max reach). Lunge swap uses this so it stays out of the way instead of grabbing the click.
      */
-    public static boolean hasTargetInSpearRange(LocalPlayer p) {
+    public static boolean hasTargetInSpearRange(ClientPlayerEntity p) {
         ModConfig cfg = ModConfig.get();
         if (!cfg.spearReachSwapEnabled) return false;
         return findTargetInRay(p, 0.0, maxReach(cfg), cfg, 0.0) != null;
     }
 
     /** True if a valid target is at the crosshair (with some aim slack) within maxRange blocks. Ignores config toggles. */
-    public static boolean hasTargetNearCrosshair(LocalPlayer p, double maxRange, double aimTolerance) {
+    public static boolean hasTargetNearCrosshair(ClientPlayerEntity p, double maxRange, double aimTolerance) {
         return findTargetInRay(p, 0.0, maxRange, ModConfig.get(), aimTolerance) != null;
     }
 
@@ -110,31 +114,31 @@ public class SpearCombo {
      * Called from the doAttack hook (before the click is processed).
      * Returns true if we took over the click, so the original click must be cancelled.
      */
-    public static boolean onAttack(LocalPlayer p) {
+    public static boolean onAttack(ClientPlayerEntity p) {
         ModConfig cfg = ModConfig.get();
         if (!cfg.spearReachSwapEnabled || phase != Phase.IDLE) return false;
 
-        Minecraft client = Minecraft.getInstance();
-        if (client.getConnection() == null || client.gameMode == null) return false;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.getNetworkHandler() == null || client.interactionManager == null) return false;
 
         // A target inside normal reach is a normal hit, handled by the regular attribute swap.
-        if (client.crosshairPickEntity != null
-                || client.hitResult instanceof net.minecraft.world.phys.EntityHitResult) {
+        if (client.targetedEntity != null
+                || client.crosshairTarget instanceof net.minecraft.util.hit.EntityHitResult) {
             return false;
         }
 
-        ItemStack held = p.getMainHandItem();
+        ItemStack held = p.getMainHandStack();
         if (Combat.isSpear(held)) return false;
-        boolean isWeapon = Combat.isSword(held) || Combat.isAxe(held) || held.is(net.minecraft.world.item.Items.MACE);
+        boolean isWeapon = Combat.isSword(held) || Combat.isAxe(held) || held.isOf(net.minecraft.item.Items.MACE);
         boolean allowedByMode = isWeapon || cfg.attributeSwapMode == ModConfig.AttributeSwapMode.ALL;
         if (!allowedByMode) return false;
 
         int spearSlot = Combat.findSpear(p);
-        if (spearSlot == -1) return false;
-        if (findMace(p, cfg) == -1) return false;
+        if (spearSlot == -1) { return false; }
+        if (findMace(p, cfg) == -1) { return false; }
 
         LivingEntity t = findTargetInRay(p, minReach(cfg), maxReach(cfg), cfg, 0.0);
-        if (t == null) return false;
+        if (t == null) { return false; }
 
         startReachSwap(client, p, cfg, spearSlot, t, 0.5);
         return true;
@@ -145,26 +149,26 @@ public class SpearCombo {
      * With Spear Reach Swap ON, every hit goes spear -> mace instead of the plain attribute swap.
      * Returns true if we took over the hit, so the original attack must be cancelled.
      */
-    public static boolean onHit(LocalPlayer p, Entity hit) {
+    public static boolean onHit(ClientPlayerEntity p, Entity hit) {
         ModConfig cfg = ModConfig.get();
         if (!cfg.spearReachSwapEnabled || phase != Phase.IDLE || striking) return false;
         if (!(hit instanceof LivingEntity t) || !t.isAlive()) return false;
         if (StunSlam.isInSlamCombo() || StunSlam.isAttacking() || Misc.isLungeSwapPending()) return false;
 
-        Minecraft client = Minecraft.getInstance();
-        if (client.getConnection() == null || client.gameMode == null) return false;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.getNetworkHandler() == null || client.interactionManager == null) return false;
 
-        boolean isPlayer = t instanceof Player;
-        boolean isMob = t instanceof Mob || t instanceof Animal;
+        boolean isPlayer = t instanceof PlayerEntity;
+        boolean isMob = t instanceof MobEntity || t instanceof AnimalEntity;
         if (isPlayer && !cfg.combatTargetPlayers) return false;
         if (isMob && !cfg.combatTargetMobs) return false;
 
         // Let the stun slam combo handle blocking targets
         if (cfg.autoStunSlamEnabled && t.isBlocking() && p.distanceTo(t) <= 3.0) return false;
 
-        ItemStack held = p.getMainHandItem();
+        ItemStack held = p.getMainHandStack();
         if (Combat.isSpear(held)) return false;
-        boolean isWeapon = Combat.isSword(held) || Combat.isAxe(held) || held.is(net.minecraft.world.item.Items.MACE);
+        boolean isWeapon = Combat.isSword(held) || Combat.isAxe(held) || held.isOf(net.minecraft.item.Items.MACE);
         boolean allowedByMode = isWeapon || cfg.attributeSwapMode == ModConfig.AttributeSwapMode.ALL;
         if (!allowedByMode) return false;
 
@@ -176,9 +180,9 @@ public class SpearCombo {
         return true;
     }
 
-    public static void tick(Minecraft client) {
-        LocalPlayer p = client.player;
-        if (p == null || client.getConnection() == null || client.gameMode == null) return;
+    public static void tick(MinecraftClient client) {
+        ClientPlayerEntity p = client.player;
+        if (p == null || client.getNetworkHandler() == null || client.interactionManager == null) return;
         ModConfig cfg = ModConfig.get();
 
         if (phase != Phase.IDLE || engaging) windQuietTicks = WIND_QUIET_TICKS;
@@ -218,7 +222,7 @@ public class SpearCombo {
     // ---------------------------------------------------------------- reach swap
 
     /** Selects the spear, engages it right away (holds use), then waits spearReachSwapDelay ticks. */
-    private static void startReachSwap(Minecraft client, LocalPlayer p, ModConfig cfg,
+    private static void startReachSwap(MinecraftClient client, ClientPlayerEntity p, ModConfig cfg,
             int spearSlot, LivingEntity t, double slack) {
         InventoryAccessor inv = (InventoryAccessor) p.getInventory();
         returnSlot = inv.getSelectedSlot();
@@ -232,10 +236,10 @@ public class SpearCombo {
 
     // ---------------------------------------------------------------- double pop
 
-    private static void tickDoublePop(Minecraft client, LocalPlayer p, ModConfig cfg) {
+    private static void tickDoublePop(MinecraftClient client, ClientPlayerEntity p, ModConfig cfg) {
         if (doublePopCooldown > 0) doublePopCooldown--;
 
-        boolean holdingSpear = Combat.isSpear(p.getMainHandItem());
+        boolean holdingSpear = Combat.isSpear(p.getMainHandStack());
         if (!cfg.doublePopEnabled || !holdingSpear) {
             spearHeldTicks = 0;
             engageIdleTicks = 0;
@@ -250,7 +254,7 @@ public class SpearCombo {
         }
         if (spearHeldTicks < Integer.MAX_VALUE) spearHeldTicks++;
 
-        boolean falling = !p.onGround() && p.getDeltaMovement().y <= -0.1;
+        boolean falling = !p.isOnGround() && p.getVelocity().y <= -0.1;
 
         // Every time you fall with the spear in hand, engage it (not only the first time).
         // If YOU are already holding right-click, leave your key alone: we only ever release a hold we started.
@@ -260,7 +264,7 @@ public class SpearCombo {
         // vanilla fall through to the OFF HAND item on every retry, which throws a wind charge sitting there.
         // So: never press while the spear is cooling down, and if our held key is not turning into a real spear
         // use within a couple of ticks, let go and stay off it for a bit.
-        boolean spearReady = !p.getCooldowns().isOnCooldown(p.getMainHandItem());
+        boolean spearReady = !p.getItemCooldownManager().isCoolingDown(p.getMainHandStack());
         if (engaging && !p.isUsingItem()) engageIdleTicks++;
         else engageIdleTicks = 0;
         if (engageIdleTicks >= 2) {
@@ -286,7 +290,7 @@ public class SpearCombo {
 
         // Falling is fast (several blocks per tick), so look ahead by the current speed instead of only
         // checking the exact spear reach window, which a fast fall can skip over in a single tick.
-        double lookahead = Math.min(p.getDeltaMovement().length(), 4.0);
+        double lookahead = Math.min(p.getVelocity().length(), 4.0);
         LivingEntity t = findTargetInRay(p, 0.0, maxReach(cfg) + lookahead, cfg, DOUBLE_POP_AIM_TOLERANCE);
         if (t == null) {
             return;
@@ -303,7 +307,7 @@ public class SpearCombo {
 
     // ---------------------------------------------------------------- shared strike
 
-    private static void strike(Minecraft client, LocalPlayer p, ModConfig cfg) {
+    private static void strike(MinecraftClient client, ClientPlayerEntity p, ModConfig cfg) {
         stopEngage(client);
         releaseUseKey(client);
         LivingEntity t = target;
@@ -319,15 +323,15 @@ public class SpearCombo {
         }
 
         // Shield up and inside normal hit range: stun it with the axe first, then slam with the mace (same as the
-        // regular stun slam). A plain mace hit would just be blocked. InteractionHand off to StunSlam for the mace hit and
+        // regular stun slam). A plain mace hit would just be blocked. Hand off to StunSlam for the mace hit and
         // the swap back to the spear slot.
         int axeSlot = Combat.findItem(p, "_axe");
         if (cfg.autoStunSlamEnabled && t.isBlocking() && axeSlot != -1 && p.distanceTo(t) <= 3.0) {
             selectSlot(client, p, axeSlot);
             striking = true;
             try {
-                client.gameMode.attack(p, t);
-                p.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
+                client.interactionManager.attackEntity(p, t);
+                p.swingHand(Hand.MAIN_HAND);
             } finally {
                 striking = false;
             }
@@ -339,8 +343,8 @@ public class SpearCombo {
         selectSlot(client, p, maceSlot);
         striking = true;
         try {
-            client.gameMode.attack(p, t);
-            p.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, true);
+            client.interactionManager.attackEntity(p, t);
+            p.swingHand(Hand.MAIN_HAND);
         } finally {
             striking = false;
         }
@@ -349,14 +353,14 @@ public class SpearCombo {
         counter = cfg.breachSwapBackTicks;
     }
 
-    private static void restoreSlot(Minecraft client, LocalPlayer p) {
+    private static void restoreSlot(MinecraftClient client, ClientPlayerEntity p) {
         if (returnSlot != -1) {
             selectSlot(client, p, returnSlot);
         }
     }
 
     private static void finish() {
-        stopEngage(Minecraft.getInstance());
+        stopEngage(MinecraftClient.getInstance());
         phase = Phase.IDLE;
         counter = 0;
         target = null;
@@ -368,9 +372,9 @@ public class SpearCombo {
      * Holds the use key so the spear goes into its engaged (charge) state while it is selected.
      * Same as you holding right-click yourself; released again right before the mace hit.
      */
-    private static void startEngage(Minecraft client) {
+    private static void startEngage(MinecraftClient client) {
         if (client.options == null) return;
-        client.options.keyUse.setDown(true);
+        client.options.useKey.setPressed(true);
         engaging = true;
     }
 
@@ -379,8 +383,8 @@ public class SpearCombo {
      * try the main hand (the mace does nothing, so it passes) and then fall through to the OFF HAND item, which
      * throws a wind charge sitting there.
      */
-    private static void releaseUseKey(Minecraft client) {
-        if (client != null && client.options != null) client.options.keyUse.setDown(false);
+    private static void releaseUseKey(MinecraftClient client) {
+        if (client != null && client.options != null) client.options.useKey.setPressed(false);
     }
 
     /**
@@ -388,18 +392,20 @@ public class SpearCombo {
      * from the spear by another feature, so the held key is never applied to whatever item is selected next.
      */
     public static void releaseEngageKey() {
-        stopEngage(Minecraft.getInstance());
+        stopEngage(MinecraftClient.getInstance());
     }
-    private static void stopEngage(Minecraft client) {
+
+    private static void stopEngage(MinecraftClient client) {
         if (!engaging) return;
         engaging = false;
         if (client != null && client.options != null) {
-            client.options.keyUse.setDown(false);
+            client.options.useKey.setPressed(false);
         }
     }
-    private static void selectSlot(Minecraft client, LocalPlayer p, int slot) {
+
+    private static void selectSlot(MinecraftClient client, ClientPlayerEntity p, int slot) {
         ((InventoryAccessor) p.getInventory()).setSelectedSlot(slot);
-        client.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+        client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
     }
 
     // ---------------------------------------------------------------- helpers
@@ -413,80 +419,54 @@ public class SpearCombo {
     }
 
     /** Same mace choice as the normal attribute swap. */
-    private static int findMace(LocalPlayer p, ModConfig cfg) {
+    private static int findMace(ClientPlayerEntity p, ModConfig cfg) {
         boolean wantDensity;
         if (cfg.smartSwitchEnabled) {
-            wantDensity = !p.onGround() && p.getDeltaMovement().y < -0.3;
+            wantDensity = !p.isOnGround() && p.getVelocity().y < -0.3;
         } else {
             wantDensity = cfg.maceMode == ModConfig.MaceEnchantMode.DENSITY;
         }
         return Combat.findBestMace(p, wantDensity);
     }
 
-    private static double distanceToBox(LocalPlayer p, LivingEntity e) {
-        Vec3 eye = p.getEyePosition();
-        AABB b = e.getBoundingBox();
+    private static double distanceToBox(ClientPlayerEntity p, LivingEntity e) {
+        Vec3d eye = p.getEyePos();
+        Box b = e.getBoundingBox();
         double x = Math.max(b.minX, Math.min(eye.x, b.maxX));
         double y = Math.max(b.minY, Math.min(eye.y, b.maxY));
         double z = Math.max(b.minZ, Math.min(eye.z, b.maxZ));
-        return eye.distanceTo(new Vec3(x, y, z));
-    }
-
-    /** Segment/AABB intersection using the slab method (compatible with 26.1 mappings). */
-    private static boolean intersectsSegment(AABB box, Vec3 start, Vec3 end) {
-        double dx = end.x - start.x;
-        double dy = end.y - start.y;
-        double dz = end.z - start.z;
-        double[] interval = {0.0, 1.0};
-        return clipAxis(start.x, dx, box.minX, box.maxX, interval)
-                && clipAxis(start.y, dy, box.minY, box.maxY, interval)
-                && clipAxis(start.z, dz, box.minZ, box.maxZ, interval);
-    }
-
-    private static boolean clipAxis(double origin, double direction, double min, double max, double[] interval) {
-        if (Math.abs(direction) < 1.0E-9) {
-            return origin >= min && origin <= max;
-        }
-        double t1 = (min - origin) / direction;
-        double t2 = (max - origin) / direction;
-        if (t1 > t2) {
-            double swap = t1;
-            t1 = t2;
-            t2 = swap;
-        }
-        interval[0] = Math.max(interval[0], t1);
-        interval[1] = Math.min(interval[1], t2);
-        return interval[0] <= interval[1];
+        return eye.distanceTo(new Vec3d(x, y, z));
     }
 
     /** Closest valid living entity near the crosshair (widened by aimTolerance) between minRange and maxRange blocks. */
-    private static LivingEntity findTargetInRay(LocalPlayer p, double minRange, double maxRange,
+    private static LivingEntity findTargetInRay(ClientPlayerEntity p, double minRange, double maxRange,
             ModConfig cfg, double aimTolerance) {
-        Minecraft client = Minecraft.getInstance();
-        if (client.level == null) return null;
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.world == null) return null;
 
-        Vec3 eye = p.getEyePosition();
-        Vec3 look = p.getViewVector(1.0F);
-        Vec3 end = eye.add(look.scale(maxRange));
-        AABB search = p.getBoundingBox().expandTowards(look.scale(maxRange)).inflate(1.0);
+        Vec3d eye = p.getEyePos();
+        Vec3d look = p.getRotationVec(1.0F);
+        Vec3d end = eye.add(look.multiply(maxRange));
+        Box search = p.getBoundingBox().stretch(look.multiply(maxRange)).expand(1.0);
 
         LivingEntity best = null;
         double bestDist = Double.MAX_VALUE;
-        for (LivingEntity e : client.level.getEntitiesOfClass(LivingEntity.class, search,
+        for (LivingEntity e : client.world.getEntitiesByClass(LivingEntity.class, search,
                 x -> x != p && x.isAlive() && !x.isSpectator())) {
-            boolean isPlayer = e instanceof Player;
-            boolean isMob = e instanceof Mob || e instanceof Animal;
+            boolean isPlayer = e instanceof PlayerEntity;
+            boolean isMob = e instanceof MobEntity || e instanceof AnimalEntity;
             if (isPlayer && !cfg.combatTargetPlayers) continue;
             if (isMob && !cfg.combatTargetMobs) continue;
 
             // aimTolerance widens the hitbox so the crosshair does not have to be dead centre on the target
-            AABB box = e.getBoundingBox().inflate(e.getPickRadius() + aimTolerance);
-            if (!intersectsSegment(box, eye, end)) continue;
+            Box box = e.getBoundingBox().expand(e.getTargetingMargin() + aimTolerance);
+            Optional<Vec3d> hit = box.raycast(eye, end);
+            if (hit.isEmpty()) continue;
 
             // range is measured to the real hitbox, not to the widened one
             double d = distanceToBox(p, e);
             if (d < minRange || d > maxRange) continue;
-            if (!p.hasLineOfSight(e)) continue;
+            if (!p.canSee(e)) continue;
 
             if (d < bestDist) {
                 bestDist = d;
